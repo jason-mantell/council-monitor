@@ -1,0 +1,87 @@
+name: Check Council Meetings
+
+on:
+  schedule:
+    # Twice weekly: Wednesday & Friday at 07:00 AEST / 08:00 AEDT (21:00 UTC Tue & Thu)
+    # Catches agendas before Monday meetings and minutes shortly after.
+    - cron: "0 21 * * 2,4"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (parse & inspect only — no LLM, DB write, or email)"
+        type: boolean
+        default: false
+      limit:
+        description: "Max meetings to process (0 = all new)"
+        type: string
+        default: "2"
+      year:
+        description: "Optional historical year (leave blank for current year)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: council-monitor-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Set up Node.js & LiteParse
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install LiteParse CLI
+        run: npm install -g @llamaindex/liteparse
+
+      - name: Create CI config
+        run: |
+          cp config.toml.example config.ci.toml
+          sed -i 's|cache_dir = .*|cache_dir = "/tmp/council-cache"|' config.ci.toml
+          sed -i 's|digest_dir = .*|digest_dir = "/tmp/council-digests"|' config.ci.toml
+
+      - name: Run council-monitor check
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          NOTIFY_TO: ${{ secrets.NOTIFY_TO }}
+        run: |
+          ARGS="--config config.ci.toml --storage mongodb"
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          LIMIT="${{ inputs.limit }}"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ -z "$LIMIT" ]; then
+            LIMIT="2"
+          fi
+          if [ -n "$LIMIT" ] && [ "$LIMIT" != "0" ]; then
+            ARGS="$ARGS --limit $LIMIT"
+          fi
+          if [ -n "${{ inputs.year }}" ]; then
+            ARGS="$ARGS --year ${{ inputs.year }}"
+          fi
+          uv run council-monitor check $ARGS

@@ -1,0 +1,67 @@
+[source]
+base_url = "https://maroondah.infocouncil.biz/"
+cache_dir = "~/.council-monitor/cache"
+db_path = "~/.council-monitor/state.db"
+digest_dir = "~/Documents/Council Digests"
+
+[storage]
+backend = "auto"                     # "auto" (mongodb if MONGODB_URI set, else sqlite) | "mongodb" | "sqlite"
+mongodb_db = "council_monitor"
+
+[llm]
+provider = "openai_compat"           # "openai_compat" | "claude_cli"
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+api_key_env = "GEMINI_API_KEY"
+item_model = "gemini-3.5-flash-lite" # fast batched scoring + per-item summaries
+digest_model = "gemini-3.5-flash-lite" # reliable free-tier model (500 RPD)
+fallback_models = ["gemini-3.1-flash-lite", "gemini-3.6-flash"]
+single_pass = true                   # score + analyse items together in batches
+batch_max_chars = 48000
+batch_max_items = 12
+min_interval_seconds = 3.0           # polite pacing for free-tier RPM limits
+max_retries = 3
+timeout_seconds = 45.0
+
+[analysis]
+item_model = "claude-haiku-4-5"      # used when llm.provider = "claude_cli"
+digest_model = "claude-sonnet-4-6"   # used when llm.provider = "claude_cli"
+max_tokens_per_item = 4000
+interest_threshold = 0.3
+track_minutes = true                 # also monitor and summarise published minutes
+
+[parser]
+engine = "liteparse"                 # "liteparse" | "pdfplumber"
+
+[classifier]
+backend = "keywords"                 # used only when llm.single_pass = false or --backend is passed
+claude_model = "claude-haiku-4-5"
+ollama_url = "http://localhost:11434/v1/chat/completions"
+ollama_model = "llama3.2"
+ollama_timeout = 120.0
+fallback_to_keywords = true
+
+[notifications]
+enabled = true
+provider = "gmail"                   # "gmail" | "none" (uses GMAIL_ADDRESS & GMAIL_APP_PASSWORD env vars)
+
+[interests]
+focus_area = "local residents"
+keywords = [
+    "planning permit",
+    "development application",
+    "rezoning",
+    "heritage overlay",
+    "rates",
+    "budget",
+    "infrastructure",
+    "road works",
+    "parks",
+    "trees",
+]
+
+topics = [
+    "planning and environment",
+    "infrastructure and assets",
+    "community services",
+    "finance",
+]
