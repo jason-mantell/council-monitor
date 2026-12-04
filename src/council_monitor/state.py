@@ -358,6 +358,7 @@ class MongoStore:
                 "rating": item.rating,
                 "summary": item.summary,
                 "decisions": item.decisions,
+                "locations": item.locations,
                 # Keep extracted text bounded so docs stay well under MongoDB limits
                 "extracted_text": (item.extracted_text or "")[:16_000] if item.extracted_text else None,
                 "updated_at": now,

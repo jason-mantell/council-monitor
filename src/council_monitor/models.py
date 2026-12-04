@@ -37,6 +37,7 @@ class AgendaItem:
     score_reason: str = ""
     summary: Optional[str] = None
     decisions: list[str] = field(default_factory=list)
+    locations: list[str] = field(default_factory=list)
     rating: str = ""          # "High" | "Medium" | "Low"
     doc_type: str = "agenda"  # "agenda" | "attachment" | "minutes"
 

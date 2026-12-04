@@ -6,6 +6,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from .locations import google_maps_url, linkify_locations_markdown
 from .models import DigestResult
 
 
@@ -22,6 +23,12 @@ def render_digest_markdown(result: DigestResult) -> str:
     section_heading = "## Key Outcomes" if is_minutes else "## Key Items"
     decisions_label = "**Outcome / Resolutions:**" if is_minutes else "**Decisions / Proposals:**"
 
+    all_locations: list[str] = []
+    for item in result.high_interest:
+        for loc in item.locations:
+            if loc not in all_locations:
+                all_locations.append(loc)
+
     lines = [
         "---",
         f"meeting_date: {result.meeting.date_str}",
@@ -37,7 +44,7 @@ def render_digest_markdown(result: DigestResult) -> str:
         "",
         "## Executive Summary",
         "",
-        result.executive_summary,
+        linkify_locations_markdown(result.executive_summary, all_locations),
         "",
     ]
 
@@ -54,12 +61,15 @@ def render_digest_markdown(result: DigestResult) -> str:
                 "",
             ]
             if item.summary:
-                lines += [item.summary, ""]
+                lines += [linkify_locations_markdown(item.summary, item.locations), ""]
             if item.decisions:
                 lines += [decisions_label, ""]
                 for d in item.decisions:
-                    lines.append(f"- {d}")
+                    lines.append(f"- {linkify_locations_markdown(d, item.locations)}")
                 lines.append("")
+            if item.locations:
+                loc_links = " · ".join(f"[{loc}]({google_maps_url(loc)})" for loc in item.locations)
+                lines += [f"**Maps:** {loc_links}", ""]
             if item.page_start:
                 lines += [f"*Pages {item.page_start}–{item.page_end or '?'}*", ""]
 

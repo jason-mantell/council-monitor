@@ -18,10 +18,12 @@ _ITEM_SYSTEM = (
     "Return ONLY a JSON object with this exact shape: "
     '{"summary": "2-3 sentence plain-prose summary", '
     '"decisions": ["decision or proposal", "..."], '
+    '"locations": ["specific street address, park, reserve, or venue with suburb e.g. Pitt Street, Ringwood"], '
     '"rating": "High" | "Medium" | "Low", '
     '"score": 0.0, '
     '"score_reason": "one short line"}. '
     "decisions is a list of short strings (use [] if none). "
+    "locations is a list of specific physical places/addresses/parks/venues mentioned (use [] for council-wide or non-location items). "
     "score is a float from 0.0 to 1.0 reflecting relevance to the resident's interests. "
     "rating reflects relevance to {focus_area} based on the provided keywords and topics. "
     "Do not add any text outside the JSON. Do not use markdown."
@@ -48,6 +50,7 @@ _BATCH_SYSTEM = (
     '    "score_reason": "one short line explaining relevance",\n'
     '    "summary": "2-3 sentence plain-prose summary",\n'
     '    "decisions": ["decision or proposal", "..."],\n'
+    '    "locations": ["specific street address, park, reserve, or venue with suburb"],\n'
     '    "rating": "High" | "Medium" | "Low"\n'
     '  }\n'
     ']}\n'
@@ -55,6 +58,7 @@ _BATCH_SYSTEM = (
     "- Include EVERY item from the input exactly once, preserving its exact item_no.\n"
     "- score is a float between 0.0 and 1.0 based on the resident's keywords, topics, and focus area.\n"
     "- decisions is a list of concise strings (use [] if none).\n"
+    "- locations is a list of specific physical places/addresses/parks/venues mentioned (use [] for council-wide items).\n"
     "- rating is High, Medium, or Low.\n"
     "- Return ONLY valid JSON with no markdown or extra commentary."
 )
@@ -106,7 +110,8 @@ _MINUTES_SYSTEM = (
     '      "score_reason": "one short line",\n'
     '      "rating": "High" | "Medium" | "Low",\n'
     '      "summary": "2-3 sentences on what happened and why it matters",\n'
-    '      "decisions": ["Carried/Amended/Deferred outcome..."]\n'
+    '      "decisions": ["Carried/Amended/Deferred outcome..."],\n'
+    '      "locations": ["specific street address, park, reserve, or venue with suburb"]\n'
     '    }\n'
     '  ]\n'
     '}\n'
@@ -185,11 +190,12 @@ class Analyst:
 
         system = _ITEM_SYSTEM.replace("{focus_area}", self.focus_area)
         response_text = self.llm.complete(system, prompt, self.item_model, json_mode=True)
-        summary, decisions, rating, score, score_reason = _parse_item_response_full(
+        summary, decisions, rating, score, score_reason, locations = _parse_item_response_full(
             response_text, item.item_no
         )
         item.summary = summary
         item.decisions = decisions
+        item.locations = locations
         item.rating = rating
         if update_score and score is not None:
             item.score = score
@@ -270,6 +276,7 @@ class Analyst:
                     continue
                 item.summary = entry["summary"]
                 item.decisions = entry["decisions"]
+                item.locations = entry["locations"]
                 item.rating = entry["rating"]
                 if update_scores and entry["score"] is not None:
                     item.score = entry["score"]
@@ -417,8 +424,8 @@ def _coerce_score(raw_val) -> Optional[float]:
 
 def _parse_item_response_full(
     text: str, item_no: str = "?"
-) -> tuple[str, list[str], str, Optional[float], str]:
-    """Parse single-item JSON response including optional score & score_reason."""
+) -> tuple[str, list[str], str, Optional[float], str, list[str]]:
+    """Parse single-item JSON response including optional score, score_reason, and locations."""
     cleaned = re.sub(r"```(?:json)?|```", "", text).strip()
     payload = _extract_json_payload(cleaned)
     try:
@@ -427,19 +434,20 @@ def _parse_item_response_full(
             raise ValueError("expected JSON object")
     except (json.JSONDecodeError, ValueError) as exc:
         log.warning("Item %s: JSON parse failed (%s) — using raw text as summary", item_no, exc)
-        return cleaned[:500], [], "", None, ""
+        return cleaned[:500], [], "", None, "", []
 
     summary = str(raw.get("summary", "")).strip()
     decisions = _coerce_decisions(raw.get("decisions"))
+    locations = _coerce_decisions(raw.get("locations"))
     rating = _coerce_rating(raw.get("rating"))
     score = _coerce_score(raw.get("score"))
     score_reason = str(raw.get("score_reason", "")).strip()
-    return summary, decisions, rating, score, score_reason
+    return summary, decisions, rating, score, score_reason, locations
 
 
 def _parse_item_response(text: str, item_no: str = "?") -> tuple[str, list[str], str]:
     """Parse the JSON object returned for a single item. Backwards-compatible 3-tuple."""
-    summary, decisions, rating, _, _ = _parse_item_response_full(text, item_no)
+    summary, decisions, rating, _, _, _ = _parse_item_response_full(text, item_no)
     return summary, decisions, rating
 
 
@@ -461,6 +469,7 @@ def _parse_batch_response(text: str) -> dict[str, dict]:
         result[item_no] = {
             "summary": str(entry.get("summary", "")).strip(),
             "decisions": _coerce_decisions(entry.get("decisions")),
+            "locations": _coerce_decisions(entry.get("locations")),
             "rating": _coerce_rating(entry.get("rating")),
             "score": _coerce_score(entry.get("score")),
             "score_reason": str(entry.get("score_reason", "")).strip(),
@@ -502,6 +511,7 @@ def _parse_minutes_response(text: str, meeting_id: int) -> tuple[str, list[Agend
                 score_reason=str(entry.get("score_reason", "")).strip(),
                 summary=str(entry.get("summary", "")).strip(),
                 decisions=_coerce_decisions(entry.get("decisions")),
+                locations=_coerce_decisions(entry.get("locations")),
                 rating=rating,
                 doc_type="minutes",
             )

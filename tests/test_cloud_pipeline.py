@@ -259,3 +259,62 @@ def test_liteparse_v2_snake_case_normalization():
     out = _normalize_liteparse_output(v2)
     assert out["pages"][0]["textItems"] == [{"text": "hi", "x": 10, "y": 20}]
 
+
+class TestLocationsAndMapsLinks:
+    def test_google_maps_url_appends_region_when_missing(self):
+        from council_monitor.locations import google_maps_url
+
+        url = google_maps_url("42 Main Street, East Ward")
+        assert url.startswith("https://www.google.com/maps/search/?api=1&query=")
+        assert "Maroondah" in url
+        assert "42+Main+Street" in url
+
+        url_with_vic = google_maps_url("Central Park, East Ward VIC")
+        assert "Maroondah" not in url_with_vic
+
+    def test_linkify_markdown_and_html_safely(self):
+        from council_monitor.locations import linkify_locations_html, linkify_locations_markdown
+
+        prose = "Council approved works at 42 Main Street & <script>Central Park</script>."
+        locs = ["42 Main Street, East Ward", "Central Park"]
+
+        md = linkify_locations_markdown(prose, locs)
+        assert "[42 Main Street](https://www.google.com/maps/search/?api=1&query=" in md
+        assert "[Central Park](https://www.google.com/maps/search/?api=1&query=" in md
+
+        html_out = linkify_locations_html(prose, locs)
+        assert "&lt;script&gt;" in html_out
+        assert "<script>" not in html_out
+        assert "<a href='https://www.google.com/maps/search/?api=1&amp;query=" in html_out
+        assert ">42 Main Street</a>" in html_out
+
+    def test_digest_and_email_include_map_links(self):
+        meeting = _sample_meeting()
+        item = AgendaItem(
+            meeting_id=meeting.id,
+            item_no="DAL.1",
+            title="Main Street Parking",
+            score=0.9,
+            rating="High",
+            summary="Proposed 2P parking on Main Street near Central Park.",
+            decisions=["Trial parking along Main Street"],
+            locations=["Main Street, East Ward", "Central Park"],
+        )
+        result = DigestResult(
+            meeting=meeting,
+            items_reviewed=1,
+            high_interest=[item],
+            skipped=[],
+            executive_summary="Changes planned for Main Street.",
+        )
+        md = render_digest_markdown(result)
+        assert "**Maps:**" in md
+        assert "[Main Street](https://www.google.com/maps/search/" in md
+
+        html_email = render_email_html(result)
+        assert "&#128205; Main Street, East Ward" in html_email
+        assert "https://www.google.com/maps/search/" in html_email
+
+        plain_email = render_email_plain(result)
+        assert "Map (Main Street, East Ward): https://www.google.com/maps/search/" in plain_email
+

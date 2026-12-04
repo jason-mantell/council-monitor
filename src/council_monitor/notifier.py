@@ -9,6 +9,7 @@ import smtplib
 from email.message import EmailMessage
 from typing import Optional
 
+from .locations import google_maps_url, linkify_locations_html
 from .models import DigestResult
 
 log = logging.getLogger(__name__)
@@ -44,6 +45,8 @@ def render_email_plain(result: DigestResult) -> str:
                 lines.append(f"  {item.summary}")
             for d in item.decisions:
                 lines.append(f"  - {d}")
+            for loc in item.locations:
+                lines.append(f"  Map ({loc}): {google_maps_url(loc)}")
         lines.append("")
 
     if result.skipped:
@@ -68,8 +71,15 @@ def render_email_html(result: DigestResult) -> str:
     kind = "Minutes &amp; Outcomes" if is_minutes else "Agenda Preview"
     badge_bg = "#14532d" if is_minutes else "#1e3a8a"
 
+    all_locations: list[str] = []
+    for item in result.high_interest:
+        for loc in item.locations:
+            if loc not in all_locations:
+                all_locations.append(loc)
+
     summary_paras = "".join(
-        f"<p style='margin:0 0 12px;line-height:1.6;color:#1f2937;'>{esc(p.strip())}</p>"
+        f"<p style='margin:0 0 12px;line-height:1.6;color:#1f2937;'>"
+        f"{linkify_locations_html(p.strip(), all_locations)}</p>"
         for p in result.executive_summary.split("\n\n")
         if p.strip()
     )
@@ -91,15 +101,31 @@ def render_email_html(result: DigestResult) -> str:
         )
         decisions_html = ""
         if item.decisions:
-            bullets = "".join(f"<li style='margin:4px 0;'>{esc(d)}</li>" for d in item.decisions)
+            bullets = "".join(
+                f"<li style='margin:4px 0;'>{linkify_locations_html(d, item.locations)}</li>"
+                for d in item.decisions
+            )
             decisions_html = f"<ul style='margin:8px 0 0;padding-left:20px;color:#374151;'>{bullets}</ul>"
+
+        locations_html = ""
+        if item.locations:
+            chips = "".join(
+                f"<a href='{esc(google_maps_url(loc), quote=True)}' "
+                f"style='display:inline-block;margin:6px 6px 0 0;padding:3px 9px;border-radius:999px;"
+                f"background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:12px;"
+                f"text-decoration:none;'>&#128205; {esc(loc)}</a>"
+                for loc in item.locations
+            )
+            locations_html = f"<div style='margin-top:6px;'>{chips}</div>"
 
         items_html.append(
             f"<div style='border:1px solid #e5e7eb;border-radius:8px;padding:14px 16px;margin:0 0 12px;background:#ffffff;'>"
             f"<div style='font-size:15px;font-weight:600;color:#111827;margin-bottom:6px;'>"
             f"{esc(item.item_no)}. {esc(item.title)}{badge}</div>"
-            f"<p style='margin:0;line-height:1.5;color:#374151;font-size:14px;'>{esc(item.summary or '')}</p>"
+            f"<p style='margin:0;line-height:1.5;color:#374151;font-size:14px;'>"
+            f"{linkify_locations_html(item.summary or '', item.locations)}</p>"
             f"{decisions_html}"
+            f"{locations_html}"
             f"</div>"
         )
 
