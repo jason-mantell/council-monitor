@@ -251,3 +251,11 @@ def test_interest_env_overrides(monkeypatch, tmp_path: Path):
     assert cfg["interests"]["keywords"] == ["bike lanes", "library", "rates"]
     assert cfg["interests"]["topics"] == ["transport", "finance"]
 
+
+def test_liteparse_v2_snake_case_normalization():
+    from council_monitor.parser_liteparse import _normalize_liteparse_output
+
+    v2 = {"pages": [{"page": 1, "text": "hi", "text_items": [{"text": "hi", "x": 10, "y": 20}]}]}
+    out = _normalize_liteparse_output(v2)
+    assert out["pages"][0]["textItems"] == [{"text": "hi", "x": 10, "y": 20}]
+

@@ -66,6 +66,14 @@ def _find_lit() -> str:
     )
 
 
+def _normalize_liteparse_output(data: dict) -> dict:
+    """Normalize LiteParse v2 snake_case (`text_items`) and v1 camelCase (`textItems`)."""
+    for page in data.get("pages", []):
+        if "textItems" not in page and "text_items" in page:
+            page["textItems"] = page["text_items"]
+    return data
+
+
 def run_liteparse(pdf_path: Path, max_pages: Optional[int] = None) -> dict:
     """Subprocess `lit parse` and return the parsed JSON."""
     lit = _find_lit()
@@ -78,7 +86,7 @@ def run_liteparse(pdf_path: Path, max_pages: Optional[int] = None) -> dict:
         raise RuntimeError(
             f"lit parse exited with code {result.returncode}: {result.stderr.strip()}"
         )
-    return json.loads(result.stdout)
+    return _normalize_liteparse_output(json.loads(result.stdout))
 
 
 # ---------------------------------------------------------------------------
